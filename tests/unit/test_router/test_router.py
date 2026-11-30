@@ -25,6 +25,7 @@ import openai
 import pytest
 import responses
 import respx
+import time_machine
 from fastapi import HTTPException
 from pypdf import PdfWriter
 from opentelemetry import trace
@@ -67,7 +68,6 @@ from litellm.router_rust.invoke.streaming import (
     _stream_commits_now,
     _anthropic_stream_error_is_gateway_verdict,
     _stream_fallback_error_for_raised,
-    _anthropic_stream_forwards_ping_live,
     _stream_raised_error_status,
     _anthropic_stream_should_decline_fallback,
     _is_retriable_anthropic_status,
@@ -7660,6 +7660,9 @@ def test_stream_chunks_have_generated_content_detects_text_and_non_text():
     reasoning_chunk = _chunk(Delta(reasoning_content="Thinking"))
     assert _stream_chunks_have_generated_content([reasoning_chunk]) is True
 
+    signature_only_chunk = _chunk(Delta(reasoning_details=[{"type": "reasoning.text", "signature": "sig", "index": 0}]))
+    assert _stream_chunks_have_generated_content([empty_chunk, signature_only_chunk]) is True
+
     tool_call_delta = Delta(
         tool_calls=[
             ChatCompletionDeltaToolCall(
@@ -11788,6 +11791,54 @@ class TestAzureBaseModelFallbackLogging:
         )
         assert model_info["max_input_tokens"] == litellm.model_cost["azure/gpt-4o-mini"]["max_input_tokens"]
 
+    @pytest.mark.parametrize(
+        ("deployment_model", "level", "expected"),
+        [
+            (
+                "azure/gpt-4o-mini",
+                logging.DEBUG,
+                [
+                    (
+                        logging.DEBUG,
+                        "Azure deployment 'gpt-4o-mini' has no base_model set; using 'azure/gpt-4o-mini' from the "
+                        "model cost map for max tokens, cost tracking, etc.",
+                    )
+                ],
+            ),
+            ("azure/gpt-4o-mini", logging.ERROR, []),
+            (
+                "azure/unmappable-deployment",
+                logging.ERROR,
+                [
+                    (
+                        logging.ERROR,
+                        "Could not identify azure model 'unmappable-deployment'. Set azure 'base_model' for accurate "
+                        "max tokens, cost tracking, etc.- "
+                        "https://docs.litellm.ai/docs/proxy/cost_tracking#spend-tracking-for-azure-openai-models",
+                    )
+                ],
+            ),
+            ("azure/unmappable-deployment", logging.CRITICAL, []),
+        ],
+    )
+    def test_a_missing_base_model_is_reported_on_the_router_logger_at_its_level(
+        self,
+        deployment_model: str,
+        level: int,
+        expected: list[tuple[int, str]],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        router: Final = self._router_with_azure_deployment(deployment_model)
+
+        with caplog.at_level(level, logger="LiteLLM Router"):
+            router.get_router_model_info(deployment=None, received_model_name="my-group", id="azure-base-model-test-id")
+
+        assert [
+            (record.levelno, record.getMessage())
+            for record in caplog.records
+            if record.name == "LiteLLM Router" and "base_model" in record.getMessage()
+        ] == expected
+
 
 @pytest.mark.parametrize(
     "model,provider,expected",
@@ -11992,14 +12043,6 @@ def _anthropic_messages_ping_chunk() -> bytes:
 
 
 # -------- mid-stream error handling --------
-
-
-def test_anthropic_stream_forwards_ping_live_direct_call():
-    ping = _anthropic_messages_ping_chunk()
-    content = _anthropic_messages_content_chunk("hi")
-    assert _anthropic_stream_forwards_ping_live(ping, has_generated_content=False) is True
-    assert _anthropic_stream_forwards_ping_live(ping, has_generated_content=True) is False
-    assert _anthropic_stream_forwards_ping_live(content, has_generated_content=False) is False
 
 
 def test_anthropic_stream_error_is_gateway_verdict_direct_call():
@@ -19031,9 +19074,7 @@ async def test_enforce_model_rate_limits_returns_429_at_deployment_rpm():
         num_retries=0,
     )
 
-    with patch(
-        "litellm.router_utils.pre_call_checks.model_rate_limit_check.get_utc_datetime", return_value=frozen_minute
-    ):
+    with time_machine.travel(frozen_minute, tick=False):
         first: Final = await router.acompletion(
             model="fake-openai-endpoint",
             messages=[{"role": "user", "content": "Hey, how's it going?"}],
