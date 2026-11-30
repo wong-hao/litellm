@@ -6,10 +6,10 @@ model_list:
       api_base: https://mmaigateway.cdut.edu.cn/v1
       api_key: sk-777Lj52EoVp61fMfKhyAlb4hKff0Ododf10CFBnAY6f9HIPc
 
-  # Qwen3.8-Flash-Next
-  - model_name: qwen3.8-flash-next
+  # GLM-5.3-Flash
+  - model_name: glm5.3-flash
     litellm_params:
-      model: custom_openai/qwen3.8-flash-next
+      model: custom_openai/glm5.3-flash
       api_base: https://mmaigateway.cdut.edu.cn/v1
       api_key: sk-777Lj52EoVp61fMfKhyAlb4hKff0Ododf10CFBnAY6f9HIPc
 
