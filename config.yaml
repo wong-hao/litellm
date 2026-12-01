@@ -1,8 +1,8 @@
 model_list:
-  # Qwen3.5-35B
-  - model_name: qwen3.5-35b
+  # Inkling-2-Mini
+  - model_name: inkling-2-mini
     litellm_params:
-      model: custom_openai/qwen3.5-35b
+      model: custom_openai/inkling-2-mini
       api_base: https://mmaigateway.cdut.edu.cn/v1
       api_key: sk-777Lj52EoVp61fMfKhyAlb4hKff0Ododf10CFBnAY6f9HIPc
 
