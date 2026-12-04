@@ -1,15 +1,15 @@
 model_list:
-  # Inkling-2-Mini
-  - model_name: inkling-2-mini
+  # Qwen4-35B-A3B
+  - model_name: qwen4-35b-a3b
     litellm_params:
-      model: custom_openai/inkling-2-mini
+      model: custom_openai/qwen4-35b-a3b
       api_base: https://mmaigateway.cdut.edu.cn/v1
       api_key: sk-777Lj52EoVp61fMfKhyAlb4hKff0Ododf10CFBnAY6f9HIPc
 
   # GLM-5.3-Flash
   - model_name: glm5.3-flash
     litellm_params:
-      model: custom_openai/glm5.3-flash
+      model: custom_openai/glm-53-flash
       api_base: https://mmaigateway.cdut.edu.cn/v1
       api_key: sk-777Lj52EoVp61fMfKhyAlb4hKff0Ododf10CFBnAY6f9HIPc
 
