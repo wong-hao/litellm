@@ -1592,6 +1592,9 @@ def _update_internal_user_params(
                     raise HTTPException(status_code=400, detail=str(exc)) from exc
                 require_model_max_budget_license(v)
                 non_default_values[k] = {} if v is None else v
+        elif k == "sso_user_id":
+            if k in fields_set:
+                non_default_values[k] = v.strip() if isinstance(v, str) and v.strip() else None
         elif (
             v is not None
             and v
@@ -1882,6 +1885,17 @@ async def _update_single_user_helper(
         # because `_update_internal_user_params` drops empty values, and `object_permission: {}` is
         # precisely the clear-my-own-ceiling case this must refuse.
         _sent_fields: Final = user_request.fields_set() if hasattr(user_request, "fields_set") else set()
+        if "sso_user_id" in _sent_fields:
+            existing_sso_user_id: Final = getattr(existing_user_row, "sso_user_id", None)
+            requested_sso_user_id: Final = user_request.sso_user_id.strip() if user_request.sso_user_id else None
+            if requested_sso_user_id != existing_sso_user_id:
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "error": "Non-admin users cannot modify 'sso_user_id' on their own record. Contact your proxy admin."
+                    },
+                )
+            non_default_values.pop("sso_user_id", None)
         _protected_fields: Final = (
             "max_budget",
             "rollover_max_budget",

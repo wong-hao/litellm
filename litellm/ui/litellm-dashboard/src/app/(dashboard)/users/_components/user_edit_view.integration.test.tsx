@@ -768,6 +768,7 @@ describe("UserEditView", () => {
         "metadata",
         "models",
         "skills",
+        "sso_user_id",
         "user_alias",
         "user_email",
         "user_id",
@@ -785,6 +786,7 @@ describe("UserEditView", () => {
         mcp_servers_and_groups: { servers: [], accessGroups: [], toolsets: [] },
         mcp_tool_permissions: {},
         skills: [],
+        sso_user_id: undefined,
       };
       expect(payload).toStrictEqual(expectedPayload);
       expect(typeof payload.max_budget).toBe("number");

@@ -10,10 +10,12 @@ import useProxySettings from "@/app/(dashboard)/hooks/proxySettings/useProxySett
  * cleared (the token authenticates it) and is best-effort: local logout must
  * still complete when the server is unreachable.
  */
-export async function revokeSessionAndClearClientState(accessToken: string | null): Promise<void> {
+export async function revokeSessionAndClearClientState(accessToken: string | null): Promise<string | null> {
+  let ssoLogoutUrl: string | null = null;
   if (accessToken) {
     try {
-      await sessionLogoutCall(accessToken);
+      const logoutResponse = await sessionLogoutCall(accessToken);
+      ssoLogoutUrl = logoutResponse.sso_logout_url ?? null;
     } catch {
       // Best-effort: the key still expires server-side at its session TTL.
     }
@@ -22,6 +24,7 @@ export async function revokeSessionAndClearClientState(accessToken: string | nul
   clearStoredReturnUrl();
   localStorage.removeItem("litellm_selected_worker_id");
   localStorage.removeItem("litellm_worker_url");
+  return ssoLogoutUrl;
 }
 
 /**
@@ -32,8 +35,8 @@ export function useLogout(accessToken: string | null): () => void {
   const proxySettings = useProxySettings(accessToken);
 
   return () => {
-    void revokeSessionAndClearClientState(accessToken).finally(() => {
-      window.location.href = getUiPageUrl(proxySettings.PROXY_LOGOUT_URL || "");
+    void revokeSessionAndClearClientState(accessToken).then((ssoLogoutUrl) => {
+      window.location.href = ssoLogoutUrl ?? getUiPageUrl(proxySettings.PROXY_LOGOUT_URL || "");
     });
   };
 }

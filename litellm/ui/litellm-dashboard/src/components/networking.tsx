@@ -1638,7 +1638,9 @@ export const claimOnboardingToken = async (
  * with a short timeout: logout must still complete locally when the server is
  * unreachable, so callers swallow rejections.
  */
-export const sessionLogoutCall = async (accessToken: string): Promise<{ message: string }> => {
+export const sessionLogoutCall = async (
+  accessToken: string,
+): Promise<{ message: string; sso_logout_url?: string | null }> => {
   return await apiClient.post(`/session/logout`, {
     accessToken,
     signal: AbortSignal.timeout(3000),

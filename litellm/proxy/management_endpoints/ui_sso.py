@@ -127,6 +127,7 @@ from litellm.proxy.management_endpoints.internal_user_endpoints import (
     new_user,
 )
 from litellm.proxy.management_endpoints.sso import CustomMicrosoftSSO, LiteLLMGoogleSSO, create_generic_sso_provider
+from litellm.proxy.management_endpoints.sso.cas_sso import CASAuthHandler
 from litellm.proxy.management_endpoints.sso.id_jag_assertion_capture import (
     id_jag_assertion_capture_gap,
 )
@@ -1375,6 +1376,18 @@ async def google_login(
             cache=saml_sso_cache,
             relay_state=cli_state or _dashboard_saml_relay_state(return_to),
         )
+
+    if (
+        not is_cli_sso_login
+        and microsoft_client_id is None
+        and google_client_id is None
+        and generic_client_id is None
+        and CASAuthHandler.is_cas_configured()
+    ):
+        verbose_proxy_logger.info("Redirecting to CAS SSO login")
+        cas_redirect: Final = CASAuthHandler.build_login_redirect(request)
+        _persist_return_to_cookie(cas_redirect, return_to, request)
+        return cas_redirect
 
     # Check if we should use SSO handler
     if (
@@ -2838,6 +2851,53 @@ async def saml_callback(request: Request):
     )
 
 
+@router.get("/sso/cas/login", tags=["experimental"], include_in_schema=False)
+async def cas_login(request: Request, return_to: str | None = None):
+    if is_admin_ui_disabled():
+        return admin_ui_disabled()
+    redirect_response: Final = CASAuthHandler.build_login_redirect(request)
+    _persist_return_to_cookie(redirect_response, return_to, request)
+    return redirect_response
+
+
+@router.get("/sso/cas/callback", tags=["experimental"], include_in_schema=False)
+async def cas_callback(request: Request, ticket: str | None = None):
+    from litellm.proxy.proxy_server import (
+        general_settings,
+        litellm_jwtauth,
+        master_key,
+        prisma_client,
+    )
+
+    if is_admin_ui_disabled():
+        return admin_ui_disabled()
+    if prisma_client is None:
+        raise HTTPException(status_code=500, detail=CommonProxyErrors.db_not_connected_error.value)
+    if master_key is None:
+        raise ProxyException(
+            message="Master Key not set for Proxy. Set `LITELLM_MASTER_KEY` in .env or general_settings:master_key in config.yaml.",
+            type=ProxyErrorTypes.auth_error,
+            param="master_key",
+            code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+    if ticket is None or not ticket.strip():
+        raise HTTPException(status_code=400, detail="Missing ticket in CAS callback request.")
+
+    user: Final = await CASAuthHandler.handle_callback(request=request, ticket=ticket)
+    ui_access_mode: Final = general_settings.get("ui_access_mode", None)
+    return await SSOAuthenticationHandler.get_redirect_response_from_openid(
+        result=user,
+        request=request,
+        received_response=None,
+        generic_client_id=None,
+        ui_access_mode=ui_access_mode,
+        access_token_payload=None,
+        jwt_handler=ClaimReading(litellm_jwtauth),
+        return_to=read_return_to_cookie(request),
+        session_metadata={"login_method": "sso", "sso_provider": "cas"},
+    )
+
+
 async def _build_cli_sso_user_defined_values(
     result: OpenID | dict[str, object],
     parsed_openid_result: ParsedOpenIDResult,
@@ -3577,6 +3637,8 @@ async def sso_readiness():
         configured_provider = "microsoft"
     elif generic_client_id is not None:
         configured_provider = "generic"
+    elif CASAuthHandler.is_cas_configured():
+        configured_provider = "cas"
 
     # If no SSO is configured, return healthy (SSO is optional)
     if configured_provider is None:
@@ -4464,6 +4526,7 @@ class SSOAuthenticationHandler:
         jwt_handler: ClaimReading | None = None,
         return_to: str | None = None,
         sso_assertion: SSOIdentityAssertion | None = None,
+        session_metadata: Mapping[str, object] | None = None,
     ) -> RedirectResponse:
 
         from litellm.proxy.proxy_server import (
@@ -4575,6 +4638,7 @@ class SSOAuthenticationHandler:
             user_role=user_defined_values["user_role"],
             max_budget=user_defined_values["max_budget"],
             budget_duration=user_defined_values["budget_duration"],
+            metadata={} if session_metadata is None else session_metadata,
             table_name="key",
         )
 

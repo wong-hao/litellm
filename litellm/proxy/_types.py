@@ -1886,6 +1886,7 @@ class ChangePasswordResponse(LiteLLMPydanticObjectBase):
 
 class SessionLogoutResponse(LiteLLMPydanticObjectBase):
     message: str
+    sso_logout_url: str | None = None
 
 
 class DeleteUserRequest(LiteLLMPydanticObjectBase):

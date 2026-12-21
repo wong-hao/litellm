@@ -14,9 +14,10 @@ ownership checks can reject low-privilege roles, and a self-revoke endpoint
 that takes no body cannot be aimed at other keys.
 """
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Annotated, Final, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import TypeAdapter
 
 from litellm._logging import verbose_proxy_logger
@@ -34,6 +35,7 @@ from litellm.proxy.management_endpoints.key_management_endpoints import (  # noq
     _persist_deleted_verification_tokens,  # pyright: ignore[reportPrivateUsage,reportUnusedImport]  # backwards-compatible package export
     persist_deleted_verification_tokens,
 )
+from litellm.proxy.management_endpoints.sso.cas_sso import CASAuthHandler
 from litellm.repositories.verification_token_repository import (
     VerificationTokenRepository,
 )
@@ -119,6 +121,7 @@ async def revoke_ui_session_keys(
     tags=("UI Session",),
 )
 async def session_logout(
+    request: Request,
     response: Response,
     user_api_key_dict: Annotated[UserAPIKeyAuth, Depends(user_api_key_auth)],
 ) -> SessionLogoutResponse:
@@ -146,6 +149,7 @@ async def session_logout(
 
     hashed_token: Final = user_api_key_dict.token
     revoked = False
+    session_metadata: Mapping[str, object] = {}
     if hashed_token is not None:
         where_token: Final[prisma_types.LiteLLM_VerificationTokenWhereUniqueInput] = {"token": hashed_token}
         row: Final = await VerificationTokenRepository(prisma_client).table.find_unique(where=where_token)
@@ -155,6 +159,8 @@ async def session_logout(
             caller_row: Final = cast(  # cast-ok: find_unique returns a prisma row shaped like the pydantic model
                 "LiteLLM_VerificationToken", row
             )
+            raw_metadata: Final = getattr(caller_row, "metadata", None)
+            session_metadata = raw_metadata if isinstance(raw_metadata, Mapping) else {}
             await persist_deleted_verification_tokens(
                 keys=(caller_row,),
                 prisma_client=prisma_client,
@@ -171,6 +177,10 @@ async def session_logout(
     # The server set this cookie at login (set_session_token_cookie); clear it
     # here too so logout works even if the client-side clear is skipped.
     response.delete_cookie("token")
+    sso_logout_url: Final = (
+        CASAuthHandler.build_logout_url(request) if session_metadata.get("sso_provider") == "cas" else None
+    )
     return SessionLogoutResponse(
         message="Session revoked." if revoked else "Session already revoked.",
+        sso_logout_url=sso_logout_url,
     )

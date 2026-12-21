@@ -972,6 +972,43 @@ def test_update_internal_user_params_email():
     assert "budget_duration" not in non_default_values  # Should not add default values
 
 
+def test_update_internal_user_params_sso_user_id_trims_and_clears():
+    from litellm.proxy._types import UpdateUserRequest
+    from litellm.proxy.management_endpoints.internal_user_endpoints import (
+        _update_internal_user_params,
+    )
+
+    bind_request: Final = UpdateUserRequest(user_id="alice", sso_user_id=" 20250001 ")
+    bound: Final = _update_internal_user_params(
+        data_json=bind_request.model_dump(exclude_unset=True), data=bind_request
+    )
+    assert bound["sso_user_id"] == "20250001"
+
+    clear_request: Final = UpdateUserRequest(user_id="alice", sso_user_id="")
+    cleared: Final = _update_internal_user_params(
+        data_json=clear_request.model_dump(exclude_unset=True), data=clear_request
+    )
+    assert cleared["sso_user_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_non_admin_self_update_cannot_change_sso_user_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    from litellm.proxy.management_endpoints.internal_user_endpoints import _update_single_user_helper
+
+    saved_user: Final = LiteLLM_UserTable(user_id="user-spruce", user_email="spruce@example.test")
+    table: Final = UserTable(saved_user)
+    prisma_client: Final = prisma_over(table)
+    monkeypatch.setattr("litellm.proxy.proxy_server.prisma_client", prisma_client)
+
+    with pytest.raises(HTTPException) as exc:
+        await _update_single_user_helper(
+            user_request=UpdateUserRequest(user_id=saved_user.user_id, sso_user_id="20250001"),
+            user_api_key_dict=UserAPIKeyAuth(user_id=saved_user.user_id, user_role=LitellmUserRoles.INTERNAL_USER),
+        )
+    assert exc.value.status_code == 403
+    assert table.row(saved_user.user_id).sso_user_id is None
+
+
 def test_update_internal_user_params_reset_spend_and_max_budget():
     """
     Relevant Issue: https://github.com/BerriAI/litellm/issues/10495
@@ -3339,7 +3376,7 @@ async def test_bulk_user_update_serializes_metadata_for_all_users(mocker: Mocker
         new_callable=mocker.AsyncMock,
     )
 
-    payload: Final = {"litellm/budget": "x", 'a: 1}) { count } #': "y"}
+    payload: Final = {"litellm/budget": "x", "a: 1}) { count } #": "y"}
     response: Final = await bulk_user_update(
         data=BulkUpdateUserRequest(all_users=True, user_updates={"metadata": payload}),
         user_api_key_dict=UserAPIKeyAuth(user_id="admin-metadata", user_role=LitellmUserRoles.PROXY_ADMIN),

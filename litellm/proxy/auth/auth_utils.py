@@ -2480,10 +2480,12 @@ def has_user_setup_sso() -> bool:
     """
     Check if the user has set up single sign-on (SSO).
 
-    Covers OAuth providers (Microsoft, Google, generic) and SAML IdP metadata.
+    Covers OAuth providers (Microsoft, Google, generic), CAS, and SAML IdP metadata.
     Used by UI discovery (``sso_configured``) so the login button enables when
-    any supported SSO path is configured — including SAML-only setups.
+    any supported SSO path is configured — including SAML-only and CAS-only setups.
     """
+    from litellm.proxy.management_endpoints.sso.cas_sso import CASAuthHandler
+
     microsoft_client_id: Final = os.getenv("MICROSOFT_CLIENT_ID", None)
     google_client_id: Final = os.getenv("GOOGLE_CLIENT_ID", None)
     generic_client_id: Final = os.getenv("GENERIC_CLIENT_ID", None)
@@ -2496,6 +2498,7 @@ def has_user_setup_sso() -> bool:
         or generic_client_id is not None
         or bool(saml_idp_metadata_url)
         or bool(saml_idp_metadata_xml)
+        or CASAuthHandler.is_cas_configured()
     )
 
 

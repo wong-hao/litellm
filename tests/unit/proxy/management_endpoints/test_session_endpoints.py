@@ -6,7 +6,7 @@ Tests for POST /session/logout and revoke_ui_session_keys
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import HTTPException, Response
+from fastapi import HTTPException, Request, Response
 
 from litellm.constants import UI_SESSION_TOKEN_TEAM_ID
 from litellm.proxy._types import LiteLLM_VerificationToken, UserAPIKeyAuth
@@ -19,8 +19,30 @@ HASHED_TOKEN = "hashed-session-token"
 USER_ID = "user-123"
 
 
-def _session_row(token: str = HASHED_TOKEN, user_id: str = USER_ID) -> LiteLLM_VerificationToken:
-    return LiteLLM_VerificationToken(token=token, team_id=UI_SESSION_TOKEN_TEAM_ID, user_id=user_id)
+def _request() -> Request:
+    return Request(
+        {
+            "type": "http",
+            "scheme": "https",
+            "server": ("aigateway.cdut.edu.cn", 443),
+            "path": "/session/logout",
+            "query_string": b"",
+            "headers": [],
+        }
+    )
+
+
+def _session_row(
+    token: str = HASHED_TOKEN,
+    user_id: str = USER_ID,
+    metadata: dict[str, object] | None = None,
+) -> LiteLLM_VerificationToken:
+    return LiteLLM_VerificationToken(
+        token=token,
+        team_id=UI_SESSION_TOKEN_TEAM_ID,
+        user_id=user_id,
+        metadata=metadata or {},
+    )
 
 
 def _make_prisma(
@@ -74,6 +96,7 @@ async def test_session_logout_revokes_presented_session():
         ),
     ):
         response = await session_logout(
+            request=_request(),
             response=Response(),
             user_api_key_dict=_ui_session_caller(),
         )
@@ -109,6 +132,7 @@ async def test_session_logout_clears_token_cookie():
         ),
     ):
         await session_logout(
+            request=_request(),
             response=fastapi_response,
             user_api_key_dict=_ui_session_caller(),
         )
@@ -127,6 +151,7 @@ async def test_session_logout_refuses_non_ui_session_key():
     with p1, p2, p3:
         with pytest.raises(HTTPException) as exc_info:
             await session_logout(
+                request=_request(),
                 response=Response(),
                 user_api_key_dict=UserAPIKeyAuth(token=HASHED_TOKEN, team_id="some-real-team", user_id=USER_ID),
             )
@@ -151,6 +176,7 @@ async def test_session_logout_is_idempotent_when_row_already_gone():
         ),
     ):
         response = await session_logout(
+            request=_request(),
             response=Response(),
             user_api_key_dict=_ui_session_caller(),
         )
@@ -174,6 +200,7 @@ async def test_session_logout_requires_db():
     ):
         with pytest.raises(HTTPException) as exc_info:
             await session_logout(
+                request=_request(),
                 response=Response(),
                 user_api_key_dict=_ui_session_caller(),
             )
@@ -298,3 +325,64 @@ async def test_revoke_ui_session_keys_noop_without_db():
         )
 
     assert revoked == 0
+
+
+@pytest.mark.asyncio
+async def test_cas_session_logout_returns_cas_logout_url(monkeypatch: pytest.MonkeyPatch):
+    from urllib.parse import parse_qs, urlparse
+
+    monkeypatch.setenv("CAS_SERVER_URL", "https://cas.paas.cdut.edu.cn/cas")
+    prisma = _make_prisma(find_unique_row=_session_row(metadata={"login_method": "sso", "sso_provider": "cas"}))
+    p1, p2, p3 = _patched_globals(prisma)
+
+    with (
+        p1,
+        p2,
+        p3,
+        patch(
+            "litellm.proxy.management_endpoints.session_endpoints.persist_deleted_verification_tokens",
+            AsyncMock(),
+        ),
+        patch(
+            "litellm.proxy.management_endpoints.session_endpoints.delete_cache_key_objects",
+            AsyncMock(),
+        ),
+    ):
+        response = await session_logout(
+            request=_request(),
+            response=Response(),
+            user_api_key_dict=_ui_session_caller(),
+        )
+
+    assert response.sso_logout_url is not None
+    logout = urlparse(response.sso_logout_url)
+    assert f"{logout.scheme}://{logout.netloc}{logout.path}" == "https://cas.paas.cdut.edu.cn/cas/logout"
+    assert parse_qs(logout.query)["service"] == ["https://aigateway.cdut.edu.cn"]
+
+
+@pytest.mark.asyncio
+async def test_password_session_logout_does_not_end_cas_session(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("CAS_SERVER_URL", "https://cas.paas.cdut.edu.cn/cas")
+    prisma = _make_prisma(find_unique_row=_session_row(metadata={"login_method": "username_password"}))
+    p1, p2, p3 = _patched_globals(prisma)
+
+    with (
+        p1,
+        p2,
+        p3,
+        patch(
+            "litellm.proxy.management_endpoints.session_endpoints.persist_deleted_verification_tokens",
+            AsyncMock(),
+        ),
+        patch(
+            "litellm.proxy.management_endpoints.session_endpoints.delete_cache_key_objects",
+            AsyncMock(),
+        ),
+    ):
+        response = await session_logout(
+            request=_request(),
+            response=Response(),
+            user_api_key_dict=_ui_session_caller(),
+        )
+
+    assert response.sso_logout_url is None

@@ -18317,6 +18317,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sso/cas/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cas Callback */
+        get: operations["cas_callback_sso_cas_callback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sso/cas/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cas Login */
+        get: operations["cas_login_sso_cas_login_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sso/cli/complete/{login_id}": {
         parameters: {
             query?: never;
@@ -51592,6 +51626,8 @@ export interface components {
         SessionLogoutResponse: {
             /** Message */
             message: string;
+            /** Sso Logout Url */
+            sso_logout_url?: string | null;
         };
         /**
          * ShadowEvalGradePair
@@ -56751,6 +56787,8 @@ export interface components {
             rpm_limit?: number | null;
             /** Spend */
             spend?: number | null;
+            /** Sso User Id */
+            sso_user_id?: string | null;
             /** Tag Rpm Limit */
             tag_rpm_limit?: {
                 [key: string]: number;
@@ -85879,6 +85917,68 @@ export interface operations {
         parameters: {
             query?: {
                 state?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cas_callback_sso_cas_callback_get: {
+        parameters: {
+            query?: {
+                ticket?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cas_login_sso_cas_login_get: {
+        parameters: {
+            query?: {
+                return_to?: string | null;
             };
             header?: never;
             path?: never;

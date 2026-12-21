@@ -71,6 +71,7 @@ const MCP_SELECTION_SHAPE = z.object({
 const userEditShape = (t: TFunction) => ({
   user_id: z.string().nullish(),
   user_email: z.string().nullish(),
+  sso_user_id: z.string().nullish(),
   user_alias: z.string().nullish(),
   user_role: z.string().nullish(),
   models: z.array(z.string()),
@@ -136,6 +137,7 @@ const toFormValues = (
           user_email: userData.user_info?.user_email,
           ...limitFormValues(userData.user_info),
         }),
+    ...(canEditPermissions ? { sso_user_id: userData.user_info?.sso_user_id } : {}),
     user_alias: userData.user_info?.user_alias,
     user_role: userData.user_info?.user_role,
     models: userData.user_info?.models || [],
@@ -306,6 +308,19 @@ export function UserEditView({
 
           {!isBulkEdit && (
             <FormField control={form.control} name="user_email" label={t("users.editView.fields.email")}>
+              {({ ref, value, ...control }) => <Input {...control} ref={ref} value={value ?? ""} />}
+            </FormField>
+          )}
+
+          {canEditPermissions && (
+            <FormField
+              control={form.control}
+              name="sso_user_id"
+              label={labelWithHint(
+                t("users.editView.fields.ssoUserId"),
+                t("users.editView.fields.ssoUserIdHint"),
+              )}
+            >
               {({ ref, value, ...control }) => <Input {...control} ref={ref} value={value ?? ""} />}
             </FormField>
           )}

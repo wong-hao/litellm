@@ -86,6 +86,7 @@ class UpdateUserRequest(UpdateUserRequestNoUserIDorEmail):
     # else they will get overwritten
     user_id: str | None = None
     user_email: str | None = None
+    sso_user_id: str | None = None
 
     @model_validator(mode="before")
     @classmethod
