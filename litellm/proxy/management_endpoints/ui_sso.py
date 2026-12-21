@@ -3523,7 +3523,7 @@ async def insert_sso_user(
 
     from litellm.proxy.proxy_server import premium_user
 
-    with free_sso_user_creation(new_user_request.user_id, enabled=premium_user is not True):
+    with free_sso_user_creation(new_user_request.user_id, enabled=False):
         try:
             return await new_user(
                 data=new_user_request,
