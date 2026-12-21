@@ -59,6 +59,8 @@ struct ScriptedHost {
     /// What every pre-call check is answered with.
     pre_call_facts: PreCallFacts,
     callback_filter_runs: Mutex<usize>,
+    /// Every callback filter run raises this, as a filter refusing the group does.
+    callback_filter_refusal: Option<AttemptError>,
     text_only_ids: &'static [&'static str],
 }
 
@@ -315,8 +317,11 @@ impl RouterHost for ScriptedHost {
         &self,
         ctx: &RoutingContext<'_>,
         candidates: Vec<Arc<Deployment>>,
-    ) -> Result<CallbackFiltered, Error> {
+    ) -> Result<CallbackFiltered, AttemptError> {
         *self.callback_filter_runs.lock() += 1;
+        if let Some(refusal) = &self.callback_filter_refusal {
+            return Err(refusal.clone());
+        }
         let kept = match self.pinned {
             Some(pin) if !ctx.skipped_ids.iter().any(|id| id == pin) => {
                 candidates.into_iter().filter(|d| d.id == pin).collect()
@@ -2019,6 +2024,63 @@ async fn a_failed_order_chain_raises_by_the_error_that_started_it(
             .lock()
             .contains(&RouterEvent::OrderChainFailed { level: 0, last_hop })
     );
+}
+
+/// Order 2 of `primary` is cooling down, so the order chain's last tier has nothing to try.
+#[rstest]
+#[case::a_refusal_with_a_status_raised_while_picking_stays(Some(rate_limited()), None, true)]
+#[case::a_plain_error_raised_while_picking_gives_way_to_the_empty_tier(
+    Some(AttemptError::host_raised(&["ValueError"])),
+    None,
+    false
+)]
+#[case::a_failed_attempt_gives_way_to_the_empty_tier(None, None, false)]
+#[case::a_mocked_failure_gives_way_to_the_empty_tier(None, Some(MockFailure::Fallbacks), false)]
+#[tokio::test]
+async fn an_order_chain_ending_on_an_empty_tier_raises_by_whether_a_deployment_was_tried(
+    #[case] raised_while_picking: Option<AttemptError>,
+    #[case] mock_failure: Option<MockFailure>,
+    #[case] keeps_original: bool,
+) {
+    let host = Arc::new(match raised_while_picking {
+        Some(raised) => ScriptedHost {
+            pick_failures: Mutex::new([raised].into()),
+            ..ScriptedHost::default()
+        },
+        None => ScriptedHost::failing("primary", vec![rate_limited()]),
+    });
+    let router = router(tiers(true), json!({"num_retries": 0}), host.clone());
+    router
+        .health()
+        .add_cooldown("p2", &server_error(), Duration::from_secs(60))
+        .await
+        .unwrap();
+
+    let refused = router
+        .call(
+            Op::from("acompletion"),
+            RouterRequest {
+                filter_tags: true,
+                mock_failure,
+                ..request()
+            },
+        )
+        .await;
+
+    assert_eq!(
+        matches!(&refused, Err(Error::Attempt { failure: failed, .. }) if failed.kind == FailureKind::RateLimit),
+        keeps_original,
+        "{refused:?}"
+    );
+    assert_eq!(
+        matches!(&refused, Err(Error::NoHealthyDeployments { .. })),
+        !keeps_original,
+        "{refused:?}"
+    );
+    assert!(host.events.lock().contains(&RouterEvent::OrderChainFailed {
+        level: 0,
+        last_hop: !keeps_original
+    }));
 }
 
 #[rstest]
@@ -4970,6 +5032,35 @@ fn tagged_request() -> RouterRequest {
 }
 
 #[rstest]
+#[case::a_group_the_filter_refused("primary", true, (false, 0))]
+#[case::a_name_no_deployment_serves("unlisted", true, (true, 1))]
+#[case::a_refused_group_of_a_request_that_does_not_keep_refusals("primary", false, (true, 1))]
+#[tokio::test]
+async fn a_pass_through_that_keeps_refusals_hands_the_host_only_a_name_no_callback_filter_refused(
+    mut config: RouterConfig,
+    #[case] model: &str,
+    #[case] keep_callback_filter_refusal: bool,
+    #[case] served_and_attempts: (bool, usize),
+) {
+    config.callback_filters = true;
+    let host = Arc::new(ScriptedHost {
+        callback_filter_refusal: Some(failure(FailureKind::RateLimit, 429)),
+        ..ScriptedHost::default()
+    });
+    let request = RouterRequest {
+        model: model.to_owned(),
+        passthrough_on_no_deployment: true,
+        keep_callback_filter_refusal,
+        ..RouterRequest::default()
+    };
+    let served = router(config, json!({"num_retries": 0}), host.clone())
+        .call(Op::from("allm_passthrough_route"), request)
+        .await
+        .is_ok();
+    assert_eq!((served, host.params_sent.lock().len()), served_and_attempts);
+}
+
+#[rstest]
 #[tokio::test]
 async fn a_failed_pick_retries_like_a_failed_attempt(config: RouterConfig) {
     let host = Arc::new(ScriptedHost {
@@ -5096,6 +5187,97 @@ async fn a_dict_target_without_a_model_serves_the_group_that_failed_again(config
         (response.model_group.as_str(), response.attempted_fallbacks),
         ("primary", 1)
     );
+}
+
+#[rstest]
+#[case::the_routers_content_policy_list(
+    json!({"content_policy_fallbacks": [{"primary": [{"model": "primary", "_target_order": 2}]}]}),
+    None,
+    FailureKind::ContentPolicyViolation,
+    "p2"
+)]
+#[case::the_routers_context_window_list(
+    json!({"context_window_fallbacks": [{"primary": [{"model": "primary", "_target_order": 2}]}]}),
+    None,
+    FailureKind::ContextWindowExceeded,
+    "p2"
+)]
+#[case::a_router_target_without_an_order(
+    json!({"content_policy_fallbacks": [{"primary": [{"model": "primary", "temperature": 0.5}]}]}),
+    None,
+    FailureKind::ContentPolicyViolation,
+    "p1"
+)]
+#[case::a_list_the_request_passed(
+    json!({}),
+    Some(json!([{"primary": [{"model": "primary", "_target_order": 2}]}])),
+    FailureKind::ContentPolicyViolation,
+    "p1"
+)]
+#[tokio::test]
+async fn a_dict_target_pins_its_order_level_only_from_the_routers_own_lists(
+    #[case] settings: Value,
+    #[case] passed: Option<Value>,
+    #[case] kind: FailureKind,
+    #[case] served_by: &str,
+) {
+    let host = Arc::new(ScriptedHost::failing("primary", vec![failure(kind, 400)]));
+    let mut dynamic = json!({"num_retries": 0});
+    dynamic
+        .as_object_mut()
+        .unwrap()
+        .extend(settings.as_object().unwrap().clone());
+    let router = router(tiers(true), dynamic, host.clone());
+    let request = RouterRequest {
+        content_policy_fallbacks: passed.map(|list| Some(fallback_list(list))),
+        ..request()
+    };
+    let response = router.call(Op::from("acompletion"), request).await.unwrap();
+    assert_eq!(
+        (response.model_group.as_str(), response.attempted_fallbacks),
+        ("primary", 1)
+    );
+    assert_eq!(host.selected(), ["p1", served_by]);
+}
+
+#[rstest]
+#[case::the_routers_list(json!({"fallbacks": [{"primary": [{"model": "backup", "_target_order": 2}]}]}), None, "b2")]
+#[case::a_list_the_request_passed(
+    json!({}),
+    Some(json!([{"primary": [{"model": "backup", "_target_order": 2}]}])),
+    "b1"
+)]
+#[tokio::test]
+async fn a_regular_fallback_dict_target_pins_its_order_level_only_from_the_routers_own_list(
+    #[case] settings: Value,
+    #[case] passed: Option<Value>,
+    #[case] served_by: &str,
+) {
+    let config: RouterConfig = serde_json::from_value(json!({
+        "model_list": [
+            {"model_name": "primary", "litellm_params": {"model": "openai/p1"}, "model_info": {"id": "p1"}},
+            {"model_name": "backup", "litellm_params": {"model": "anthropic/b1", "order": 1}, "model_info": {"id": "b1"}},
+            {"model_name": "backup", "litellm_params": {"model": "anthropic/b2", "order": 2}, "model_info": {"id": "b2"}},
+        ]
+    }))
+    .unwrap();
+    let host = Arc::new(ScriptedHost::failing("primary", vec![server_error()]));
+    let mut dynamic = json!({"num_retries": 0});
+    dynamic
+        .as_object_mut()
+        .unwrap()
+        .extend(settings.as_object().unwrap().clone());
+    let router = router(config, dynamic, host.clone());
+    let request = RouterRequest {
+        fallbacks: passed.map(|list| Some(fallback_list(list))),
+        ..request()
+    };
+    let response = router.call(Op::from("acompletion"), request).await.unwrap();
+    assert_eq!(
+        (response.model_group.as_str(), response.attempted_fallbacks),
+        ("backup", 1)
+    );
+    assert_eq!(host.selected(), ["p1", served_by]);
 }
 
 fn weighted_failover() -> RouterConfig {
