@@ -251,7 +251,7 @@ async def authenticate_user(
 
     This function handles two login scenarios:
     1. Admin login using UI_USERNAME and UI_PASSWORD
-    2. User login using email and password from database
+    2. User login using email or user_id from database
 
     Args:
         username: Username or email from the login form
@@ -323,7 +323,7 @@ async def _sign_in(
     general_settings: Mapping[str, object],
 ) -> LoginResult:
     admin_credentials_match: Final = _admin_credentials_match(username, password, master_key, general_settings)
-    # Check if we can find the `username` in the db. On the UI, users can enter username=their email
+    # Check if we can find the `username` in the db. On the UI, users can enter username=their email or user_id
     _user_row: LiteLLM_UserTable | None = None
     user_role: (
         Literal[
@@ -336,12 +336,16 @@ async def _sign_in(
     ) = None
 
     if prisma_client is not None:
+        user_table: Final = UserRepository(prisma_client).table
         _user_row = cast(
             LiteLLM_UserTable | None,
-            await UserRepository(prisma_client).table.find_first(
-                where={"user_email": {"equals": username, "mode": "insensitive"}}
-            ),
+            await user_table.find_first(where={"user_email": {"equals": username, "mode": "insensitive"}}),
         )
+        if _user_row is None:
+            _user_row = cast(
+                LiteLLM_UserTable | None,
+                await user_table.find_first(where={"user_id": username}),
+            )
 
     """
     To login to Admin UI, we support the following

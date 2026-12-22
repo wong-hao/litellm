@@ -1327,6 +1327,62 @@ def test_generic_response_convertor_rejects_invalid_directory_email(email: str) 
         )
 
 
+@pytest.mark.parametrize("sso_email", [None, ""])
+def test_build_sso_user_update_data_omits_missing_email(sso_email: str | None):
+    from litellm.proxy.management_endpoints.types import CustomOpenID
+    from litellm.proxy.management_endpoints.ui_sso import _build_sso_user_update_data
+
+    sso_result = CustomOpenID(
+        id="70202501661",
+        email=None,
+        display_name="70202501661",
+        provider="cas",
+        team_ids=[],
+    )
+
+    update_data = _build_sso_user_update_data(
+        result=sso_result,
+        user_email=sso_email,
+        user_id="70202501661",
+    )
+
+    assert update_data == {}
+
+
+@pytest.mark.asyncio
+async def test_upsert_sso_user_keeps_stored_email_when_idp_sends_no_email():
+    from litellm.proxy._types import LiteLLM_UserTable
+    from litellm.proxy.management_endpoints.types import CustomOpenID
+    from litellm.proxy.management_endpoints.ui_sso import SSOAuthenticationHandler
+
+    mock_prisma = MagicMock()
+    mock_prisma.db.litellm_usertable.update_many = AsyncMock()
+
+    existing_user = LiteLLM_UserTable(
+        user_id="70202501661",
+        user_email="70202501661@cdut.edu.cn",
+        user_role="internal_user",
+        user_alias="黄达",
+    )
+    sso_result = CustomOpenID(
+        id="70202501661",
+        email=None,
+        display_name="70202501661",
+        provider="cas",
+        team_ids=[],
+    )
+
+    await SSOAuthenticationHandler.upsert_sso_user(
+        result=sso_result,
+        user_info=existing_user,
+        user_email=None,
+        user_defined_values=None,
+        prisma_client=mock_prisma,
+    )
+
+    mock_prisma.db.litellm_usertable.update_many.assert_not_called()
+
+
 @pytest.mark.asyncio
 async def test_upsert_sso_user_updates_role_for_existing_user():
     """

@@ -362,6 +362,140 @@ async def test_authenticate_user_email_case_insensitive_login():
 
 
 @pytest.mark.asyncio
+async def test_authenticate_user_falls_back_to_user_id_when_email_lookup_misses():
+    password = "correct-password"
+    user = MagicMock()
+    user.user_id = "70202501661"
+    user.user_email = None
+    user.password = hash_token(token=password)
+    user.user_role = LitellmUserRoles.INTERNAL_USER
+
+    def find_first(**kwargs):
+        where = kwargs.get("where", {})
+        if where == {"user_id": "70202501661"}:
+            return user
+        return None
+
+    mock_prisma_client = MagicMock()
+    mock_prisma_client.db.litellm_usertable.find_first = AsyncMock(side_effect=find_first)
+
+    with patch.dict(
+        os.environ,
+        {
+            "DATABASE_URL": "postgresql://test:test@localhost/test",
+            "UI_USERNAME": "admin",
+            "UI_PASSWORD": "admin-password",
+        },
+    ):
+        with patch(
+            "litellm.proxy.auth.login_utils.generate_key_helper_fn",
+            new_callable=AsyncMock,
+            return_value={"token": "token-1"},
+        ):
+            result = await authenticate_user(
+                username="70202501661",
+                password=password,
+                master_key=MASTER_KEY,
+                prisma_client=mock_prisma_client,
+                throttle=_unlimited_throttle(),
+                general_settings=_POLICY_NO_BREACH_CHECK,
+            )
+
+    assert result.user_id == "70202501661"
+    assert result.login_method == "username_password"
+
+
+@pytest.mark.asyncio
+async def test_authenticate_user_prefers_email_match_over_user_id_match():
+    password = "correct-password"
+    email_owner = MagicMock()
+    email_owner.user_id = "email-owner"
+    email_owner.user_email = "70202501661"
+    email_owner.password = hash_token(token=password)
+    email_owner.user_role = LitellmUserRoles.INTERNAL_USER
+
+    id_owner = MagicMock()
+    id_owner.user_id = "70202501661"
+    id_owner.user_email = None
+    id_owner.password = hash_token(token=password)
+    id_owner.user_role = LitellmUserRoles.INTERNAL_USER
+
+    def find_first(**kwargs):
+        where = kwargs.get("where", {})
+        if "user_email" in where:
+            return email_owner
+        if where == {"user_id": "70202501661"}:
+            return id_owner
+        return None
+
+    mock_prisma_client = MagicMock()
+    mock_prisma_client.db.litellm_usertable.find_first = AsyncMock(side_effect=find_first)
+
+    with patch.dict(
+        os.environ,
+        {
+            "DATABASE_URL": "postgresql://test:test@localhost/test",
+            "UI_USERNAME": "admin",
+            "UI_PASSWORD": "admin-password",
+        },
+    ):
+        with patch(
+            "litellm.proxy.auth.login_utils.generate_key_helper_fn",
+            new_callable=AsyncMock,
+            return_value={"token": "token-1"},
+        ):
+            result = await authenticate_user(
+                username="70202501661",
+                password=password,
+                master_key=MASTER_KEY,
+                prisma_client=mock_prisma_client,
+                throttle=_unlimited_throttle(),
+                general_settings=_POLICY_NO_BREACH_CHECK,
+            )
+
+    assert result.user_id == "email-owner"
+
+
+@pytest.mark.asyncio
+async def test_authenticate_user_rejects_wrong_password_for_user_id_match():
+    user = MagicMock()
+    user.user_id = "70202501661"
+    user.user_email = None
+    user.password = hash_token(token="correct-password")
+    user.user_role = LitellmUserRoles.INTERNAL_USER
+
+    def find_first(**kwargs):
+        where = kwargs.get("where", {})
+        if where == {"user_id": "70202501661"}:
+            return user
+        return None
+
+    mock_prisma_client = MagicMock()
+    mock_prisma_client.db.litellm_usertable.find_first = AsyncMock(side_effect=find_first)
+
+    with patch.dict(
+        os.environ,
+        {
+            "DATABASE_URL": "postgresql://test:test@localhost/test",
+            "UI_USERNAME": "admin",
+            "UI_PASSWORD": "admin-password",
+        },
+    ):
+        with pytest.raises(ProxyException) as exc_info:
+            await authenticate_user(
+                username="70202501661",
+                password="wrong-password",
+                master_key=MASTER_KEY,
+                prisma_client=mock_prisma_client,
+                throttle=_unlimited_throttle(),
+                general_settings=_POLICY_NO_BREACH_CHECK,
+            )
+
+    assert exc_info.value.code == "401"
+    assert "Invalid credentials" in exc_info.value.message
+
+
+@pytest.mark.asyncio
 async def test_authenticate_user_database_required_for_admin(monkeypatch):
     """Test that database is required for admin login"""
     master_key = MASTER_KEY

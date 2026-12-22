@@ -2397,11 +2397,12 @@ def _build_sso_user_update_data(
         existing_user_alias: The user's current alias in the DB; only an empty alias is filled from SSO
 
     Returns:
-        dict: Update data containing user_email, user_alias when newly available, and user_role if valid
+        dict: Update data containing user_email when the IdP sent one, user_alias when newly available, and user_role if valid
     """
     sso_user_alias: Final = None if existing_user_alias else _get_sso_user_alias(result)
+    normalized_email: Final = normalize_email(user_email)
     update_data: Final[dict[str, object]] = {
-        "user_email": normalize_email(user_email),
+        **({"user_email": normalized_email} if normalized_email else {}),
         **({"user_alias": sso_user_alias} if sso_user_alias is not None else {}),
     }
 
@@ -2438,10 +2439,13 @@ async def _sync_admitted_cli_sso_user(
     )
     repository: Final = UserRepository(prisma_client, use_writer=True)
     stored_sso_id: Final = user_info.sso_user_id
+    sync_data: Final = {**update_data, "sso_user_id": sso_user_id} if stored_sso_id is None else update_data
+    if not sync_data:
+        return user_info
     try:
         changed: Final = await repository.table.update_many(
             where={"user_id": user_id, "sso_user_id": stored_sso_id},
-            data={**update_data, "sso_user_id": sso_user_id} if stored_sso_id is None else update_data,
+            data=sync_data,
         )
         current: Final = await repository.find_by_id(user_id) if changed == 0 and stored_sso_id is None else None
         retried: Final = (
@@ -4280,9 +4284,10 @@ class SSOAuthenticationHandler:
                     existing_user_alias=user_info.user_alias if isinstance(user_info, LiteLLM_UserTable) else None,
                 )
 
-                await _user_meta_db(UserRepository(prisma_client)).update_many(
-                    where={"user_id": user_id}, data=update_data
-                )
+                if update_data:
+                    await _user_meta_db(UserRepository(prisma_client)).update_many(
+                        where={"user_id": user_id}, data=update_data
+                    )
             else:
                 verbose_proxy_logger.info("user not in DB, inserting user into LiteLLM DB")
                 # user not in DB, insert User into LiteLLM DB
