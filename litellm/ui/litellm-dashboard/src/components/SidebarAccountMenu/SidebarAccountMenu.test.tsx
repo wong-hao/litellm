@@ -6,6 +6,7 @@ import SidebarAccountMenu from "./SidebarAccountMenu";
 interface AuthMock {
   userId: string | null;
   userEmail: string | null;
+  userAlias?: string | null;
   userRoleLabel: string;
   premiumUser: boolean;
   accessToken: string;
@@ -103,6 +104,20 @@ describe("SidebarAccountMenu", () => {
     renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
     expect(getAccountTrigger()).toBeInTheDocument();
     expect(screen.getByText("TE")).toBeInTheDocument();
+  });
+
+  it("shows the user alias and its initials instead of the email in the trigger", () => {
+    mockUseAuthorizedImpl = () => ({
+      userId: "70202501661",
+      userEmail: "huangda3119@foxmail.com",
+      userAlias: "黄达",
+      userRoleLabel: "Internal User (View Only)",
+      premiumUser: false,
+      accessToken: "test-token",
+    });
+    renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
+    expect(screen.getAllByText("黄达")).toHaveLength(2);
+    expect(screen.queryByText("HU")).not.toBeInTheDocument();
   });
 
   it("should render only the avatar (no name/role) when collapsed", () => {

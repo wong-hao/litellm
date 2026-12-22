@@ -37,8 +37,12 @@ function hueFromString(seed: string): number {
   return Math.abs(h) % 360;
 }
 
-function initialsFromIdentity(email: string | null, userId: string | null): string {
-  const local = email?.split("@")[0]?.trim();
+function initialsFromIdentity(primary: string | null, userId: string | null): string {
+  const trimmed = primary?.trim();
+  if (trimmed && /[^\x00-\x7F]/.test(trimmed)) {
+    return Array.from(trimmed).slice(0, 2).join("");
+  }
+  const local = trimmed?.split("@")[0]?.trim();
   if (local) {
     const parts = local
       .replace(/[^a-zA-Z0-9]+/g, " ")
@@ -157,7 +161,7 @@ const SidebarAccountMenu: React.FC<SidebarAccountMenuProps> = ({ onLogout, colla
   ];
 
   const seed = userEmail || userId || "user";
-  const initials = initialsFromIdentity(userEmail?.trim() || userAlias, userId);
+  const initials = initialsFromIdentity(userAlias?.trim() || userEmail, userId);
   const hue = hueFromString(seed);
   const displayName = navAccountDisplayName(userEmail, userId, userAlias);
   const triggerLabel = t("shell.sidebarAccountMenu.triggerLabel", {
