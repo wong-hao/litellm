@@ -42,9 +42,7 @@
 `litellm/deploy/compose/docker-compose.override.yml` 已写死上面的环境变量，并从源码构建镜像 `ghcr.io/berriai/litellm:cdut`，不需要手动 export 变量。在 `litellm/deploy/compose/` 下执行：
 
 ```bash
-docker compose build litellm
-docker compose up -d
-docker push ghcr.io/berriai/litellm:cdut
+docker compose up --build -d
 ```
 
 CAS 侧需要放行 callback `https://aigateway.cdut.edu.cn/sso/cas/callback`。
