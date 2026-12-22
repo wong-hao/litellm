@@ -6992,6 +6992,7 @@ class TestAddMissingTeamMember:
                 user_info=new_user_info,
                 sso_teams=["entra-group-1", "entra-group-2"],
                 team_id_to_upsert=None,
+                team_id_to_upsert_alias=None,
             )
 
     @pytest.mark.asyncio
@@ -11903,11 +11904,14 @@ def test_restricted_sso_group_still_rejects_a_user_whose_only_team_is_the_upsert
 
 def _recording_team_calls(
     events: list[tuple[str, str]],
-) -> tuple[Callable[[str, NewUserResponse | LiteLLM_UserTable], Awaitable[None]], Callable[[str], Awaitable[None]]]:
+) -> tuple[
+    Callable[[str, NewUserResponse | LiteLLM_UserTable], Awaitable[None]],
+    Callable[[str, str | None], Awaitable[None]],
+]:
     async def add(team_id: str, user_info: NewUserResponse | LiteLLM_UserTable) -> None:
         events.append(("join", team_id))
 
-    async def create(team_id: str) -> None:
+    async def create(team_id: str, team_alias: str | None = None) -> None:
         events.append(("create", team_id))
 
     return add, create
@@ -11934,6 +11938,31 @@ async def test_sso_login_joins_the_upsert_team_from_team_id_to_upsert_and_create
     )
 
     assert events == [("join", "g1"), ("join", "g2"), ("create", "finance"), ("join", "finance")]
+
+
+@pytest.mark.asyncio
+async def test_sso_login_creates_the_upsert_team_with_the_given_alias() -> None:
+    from litellm.proxy.management_endpoints.ui_sso import add_missing_team_member
+
+    created: Final[list[tuple[str, str | None]]] = []  # mutable-ok: records what the injected team creator receives
+
+    async def create(team_id: str, team_alias: str | None = None) -> None:
+        created.append((team_id, team_alias))
+
+    async def add(team_id: str, user_info: NewUserResponse | LiteLLM_UserTable) -> None:
+        return None
+
+    await add_missing_team_member(
+        NewUserResponse(user_id="alice", key="sk-x", teams=None),
+        ["示例学院"],
+        add_team_member=add,
+        existing_team_ids=_only_group_teams_exist,
+        team_id_to_upsert="示例学院",
+        team_id_to_upsert_alias="示例学院",
+        create_team=create,
+    )
+
+    assert created == [("示例学院", "示例学院")]
 
 
 @pytest.mark.asyncio
@@ -11993,7 +12022,7 @@ async def test_sso_login_still_joins_the_team_and_warns_when_creating_it_fails(
     events: Final[list[tuple[str, str]]] = []  # mutable-ok: records call order across awaited tasks
     add, _ = _recording_team_calls(events)
 
-    async def failed_create(team_id: str) -> None:
+    async def failed_create(team_id: str, team_alias: str | None = None) -> None:
         raise create_error
 
     with caplog.at_level(logging.WARNING, logger=verbose_proxy_logger.name):

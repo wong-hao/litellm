@@ -211,6 +211,7 @@ def _parse_validation_response(body: bytes) -> CustomOpenID:
             provider="cas",
             team_ids=[department] if department else [],
             team_id_to_upsert=department or None,
+            team_id_to_upsert_alias=department or None,
         )
     except ValidationError as e:
         raise HTTPException(

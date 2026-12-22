@@ -22385,7 +22385,7 @@
         "userId": "User ID",
         "email": "Email",
         "ssoUserId": "SSO User ID",
-        "ssoUserIdHint": "Staff ID matched on SSO login to reuse this user's keys. Leave empty to unbind.",
+        "ssoUserIdHint": "SSO login matches by user ID, then this ID, then email. Fill this in when the user ID differs from the SSO id, so the account is reused instead of duplicated.",
         "userAlias": "User Alias",
         "globalProxyRole": "Global Proxy Role",
         "globalProxyRoleHint": "This is the role that the user will globally on the proxy. This role is independent of any team/org specific roles.",

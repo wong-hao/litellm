@@ -21974,7 +21974,7 @@
         "userId": "用户 ID",
         "email": "邮箱",
         "ssoUserId": "SSO 用户 ID（工号）",
-        "ssoUserIdHint": "SSO 登录时按此工号匹配已有用户并复用其密钥，留空表示解除绑定。",
+        "ssoUserIdHint": "SSO 登录依次按用户 ID、此 ID、邮箱匹配用户。当用户 ID 与工号不一致时填写工号，使登录复用该账号而不是新建。",
         "userAlias": "用户别名",
         "globalProxyRole": "全局代理角色",
         "globalProxyRoleHint": "这是用户在代理中的全局角色，独立于团队或组织角色。",

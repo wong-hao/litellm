@@ -130,6 +130,7 @@ async def test_success_maps_principal_and_attributes_with_department_as_team(
     assert user.provider == "cas"
     assert user.team_ids == ["示例学院"]
     assert user.team_id_to_upsert == "示例学院"
+    assert user.team_id_to_upsert_alias == "示例学院"
 
 
 async def test_configured_attribute_names_take_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -160,6 +161,7 @@ async def test_group_disabled_leaves_the_user_without_a_team(monkeypatch: pytest
     user: Final = await CASAuthHandler.handle_callback(_request("/sso/cas/callback"), "ST-1", fetch=fetch)
     assert user.team_ids == []
     assert user.team_id_to_upsert is None
+    assert user.team_id_to_upsert_alias is None
 
 
 async def test_configured_department_attribute_becomes_the_team(monkeypatch: pytest.MonkeyPatch) -> None:

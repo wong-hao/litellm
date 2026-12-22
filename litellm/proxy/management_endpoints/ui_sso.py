@@ -2119,25 +2119,36 @@ async def find_existing_team_ids(team_ids: Sequence[str]) -> frozenset[str] | No
     return frozenset(row.team_id for row in rows)
 
 
-async def create_sso_team(team_id: str) -> None:
+async def create_sso_team(team_id: str, team_alias: str | None = None) -> None:
     """Create the ``team_id_jwt_field`` team on UI SSO login the way the API JWT path does under ``team_id_upsert``."""
     from litellm.proxy.proxy_server import prisma_client, user_api_key_cache
 
     if prisma_client is None:
         return
-    await get_team_object(
-        team_id=team_id,
-        prisma_client=prisma_client,
-        user_api_key_cache=user_api_key_cache,
-        check_db_only=True,
-        team_id_upsert=True,
+    if team_alias is None:
+        await get_team_object(
+            team_id=team_id,
+            prisma_client=prisma_client,
+            user_api_key_cache=user_api_key_cache,
+            check_db_only=True,
+            team_id_upsert=True,
+        )
+        return
+    await new_team(
+        data=NewTeamRequest(team_id=team_id, team_alias=team_alias),
+        http_request=Request(scope={"type": "http", "method": "POST"}),
+        user_api_key_dict=UserAPIKeyAuth(user_role=LitellmUserRoles.PROXY_ADMIN),
     )
 
 
-async def _create_sso_team_or_warn(team_id: str, create_team: Callable[[str], Awaitable[object]]) -> None:
+async def _create_sso_team_or_warn(
+    team_id: str,
+    create_team: Callable[[str, str | None], Awaitable[object]],
+    team_alias: str | None = None,
+) -> None:
     """A concurrent login may create the team first, so a failed create is not fatal: the join still runs."""
     try:
-        await create_team(team_id)
+        await create_team(team_id, team_alias)
     except Exception as e:  # noqa: BLE001  # fail-safe: a failed team create must not fail the login or skip the join
         verbose_proxy_logger.warning("SSO login could not create team %s, trying to join it anyway: %s", team_id, e)
 
@@ -2151,7 +2162,8 @@ async def add_missing_team_member(
     ] = create_team_member_add_task,
     existing_team_ids: Callable[[Sequence[str]], Awaitable[frozenset[str] | None]] = find_existing_team_ids,
     team_id_to_upsert: str | None = None,
-    create_team: Callable[[str], Awaitable[object]] = create_sso_team,
+    team_id_to_upsert_alias: str | None = None,
+    create_team: Callable[[str, str | None], Awaitable[object]] = create_sso_team,
 ) -> None:
     """
     - Get missing teams (diff b/w user_info.team_ids and sso_teams)
@@ -2184,7 +2196,7 @@ async def add_missing_team_member(
     )
     for team_id in teams_to_add:
         if team_id == team_id_to_upsert and (existing is None or team_id not in existing):
-            await _create_sso_team_or_warn(team_id, create_team)
+            await _create_sso_team_or_warn(team_id, create_team, team_id_to_upsert_alias)
         await add_team_member(team_id, user_info)
 
 
@@ -4311,6 +4323,7 @@ class SSOAuthenticationHandler:
             user_info=user_info,
             sso_teams=sso_teams,
             team_id_to_upsert=result.team_id_to_upsert if isinstance(result, CustomOpenID) else None,
+            team_id_to_upsert_alias=result.team_id_to_upsert_alias if isinstance(result, CustomOpenID) else None,
         )
 
     @staticmethod
