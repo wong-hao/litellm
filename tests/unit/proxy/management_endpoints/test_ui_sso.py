@@ -1178,7 +1178,11 @@ def test_build_sso_user_update_data_fills_empty_user_alias_from_display_name():
         existing_user_alias=None,
     )
 
-    assert update_data == {"user_email": "jane.doe@example.com", "user_alias": "Doe, Jane"}
+    assert update_data == {
+        "user_email": "jane.doe@example.com",
+        "user_alias": "Doe, Jane",
+        "sso_user_id": "S-1-5-21-adfs-user",
+    }
 
 
 def test_build_sso_user_update_data_keeps_existing_user_alias():
@@ -1203,7 +1207,7 @@ def test_build_sso_user_update_data_keeps_existing_user_alias():
         existing_user_alias="Admin-set alias",
     )
 
-    assert update_data == {"user_email": "jane.doe@example.com"}
+    assert update_data == {"user_email": "jane.doe@example.com", "sso_user_id": "S-1-5-21-adfs-user"}
 
 
 @pytest.mark.parametrize(
@@ -1344,6 +1348,7 @@ def test_build_sso_user_update_data_omits_missing_email(sso_email: str | None):
         result=sso_result,
         user_email=sso_email,
         user_id="70202501661",
+        existing_sso_user_id="70202501661",
     )
 
     assert update_data == {}
@@ -1363,6 +1368,7 @@ async def test_upsert_sso_user_keeps_stored_email_when_idp_sends_no_email():
         user_email="70202501661@cdut.edu.cn",
         user_role="internal_user",
         user_alias="黄达",
+        sso_user_id="70202501661",
     )
     sso_result = CustomOpenID(
         id="70202501661",
@@ -1376,6 +1382,79 @@ async def test_upsert_sso_user_keeps_stored_email_when_idp_sends_no_email():
         result=sso_result,
         user_info=existing_user,
         user_email=None,
+        user_defined_values=None,
+        prisma_client=mock_prisma,
+    )
+
+    mock_prisma.db.litellm_usertable.update_many.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_upsert_sso_user_fills_missing_sso_user_id_for_precreated_user():
+    from litellm.proxy._types import LiteLLM_UserTable
+    from litellm.proxy.management_endpoints.types import CustomOpenID
+    from litellm.proxy.management_endpoints.ui_sso import SSOAuthenticationHandler
+
+    mock_prisma = MagicMock()
+    mock_prisma.db.litellm_usertable.update_many = AsyncMock()
+
+    existing_user = LiteLLM_UserTable(
+        user_id="70202501661",
+        user_email="huangda@cdut.edu.cn",
+        user_role="internal_user",
+        user_alias="黄达",
+        sso_user_id=None,
+    )
+    sso_result = CustomOpenID(
+        id="70202501661",
+        email="huangda@cdut.edu.cn",
+        display_name="黄达",
+        provider="cas",
+        team_ids=[],
+    )
+
+    await SSOAuthenticationHandler.upsert_sso_user(
+        result=sso_result,
+        user_info=existing_user,
+        user_email="huangda@cdut.edu.cn",
+        user_defined_values=None,
+        prisma_client=mock_prisma,
+    )
+
+    mock_prisma.db.litellm_usertable.update_many.assert_called_once_with(
+        where={"user_id": "70202501661"},
+        data={"user_email": "huangda@cdut.edu.cn", "sso_user_id": "70202501661"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_upsert_sso_user_keeps_existing_sso_user_id():
+    from litellm.proxy._types import LiteLLM_UserTable
+    from litellm.proxy.management_endpoints.types import CustomOpenID
+    from litellm.proxy.management_endpoints.ui_sso import SSOAuthenticationHandler
+
+    mock_prisma = MagicMock()
+    mock_prisma.db.litellm_usertable.update_many = AsyncMock()
+
+    existing_user = LiteLLM_UserTable(
+        user_id="S-1-5-21-adfs-user",
+        user_email="jane.doe@example.com",
+        user_role="internal_user",
+        user_alias="Jane Doe",
+        sso_user_id="old-sso-id",
+    )
+    sso_result = CustomOpenID(
+        id="new-sso-id",
+        email="jane.doe@example.com",
+        display_name="Jane Doe",
+        provider="generic",
+        team_ids=[],
+    )
+
+    await SSOAuthenticationHandler.upsert_sso_user(
+        result=sso_result,
+        user_info=existing_user,
+        user_email="jane.doe@example.com",
         user_defined_values=None,
         prisma_client=mock_prisma,
     )
@@ -1472,7 +1551,11 @@ async def test_upsert_sso_user_fills_user_alias_for_existing_user():
 
     mock_prisma.db.litellm_usertable.update_many.assert_called_once_with(
         where={"user_id": "S-1-5-21-adfs-user"},
-        data={"user_email": "jane.doe@example.com", "user_alias": "Doe, Jane"},
+        data={
+            "user_email": "jane.doe@example.com",
+            "user_alias": "Doe, Jane",
+            "sso_user_id": "S-1-5-21-adfs-user",
+        },
     )
 
 

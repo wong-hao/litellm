@@ -41,11 +41,7 @@ async def get_current_user(
     if caller.user_id is None:
         raise current_user_not_found()
 
-    user_alias: Final = (
-        await _lookup_user_alias(prisma_client, caller.user_id)
-        if prisma_client is not None and not (caller.user_email or "").strip()
-        else None
-    )
+    user_alias: Final = await _lookup_user_alias(prisma_client, caller.user_id) if prisma_client is not None else None
 
     return CurrentUserResponse(
         user_id=caller.user_id, user_role=caller.user_role, user_email=caller.user_email, user_alias=user_alias

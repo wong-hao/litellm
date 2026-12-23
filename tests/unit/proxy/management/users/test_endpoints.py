@@ -75,6 +75,29 @@ def test_current_user_returns_the_saved_alias_without_email(caller, mocker):
     find_unique.assert_awaited_once_with(where={"user_id": user_id})
 
 
+def test_current_user_returns_the_saved_alias_even_when_it_has_an_email(caller, mocker):
+    user_id = "abc301ea-49c0-47c9-aee2-53b86a550582"
+    authenticate_as(
+        UserAPIKeyAuth(user_id=user_id, user_role=LitellmUserRoles.PROXY_ADMIN, user_email="dev@example.com")
+    )
+    find_unique = AsyncMock(return_value=SimpleNamespace(user_id=user_id, user_alias="Acme Developer"))
+    mocker.patch(
+        "litellm.proxy.proxy_server.prisma_client",
+        SimpleNamespace(db=SimpleNamespace(litellm_usertable=SimpleNamespace(find_unique=find_unique))),
+    )
+
+    response = client.get(USERS_ME_PATH)
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "user_id": user_id,
+        "user_role": "proxy_admin",
+        "user_email": "dev@example.com",
+        "user_alias": "Acme Developer",
+    }
+    find_unique.assert_awaited_once_with(where={"user_id": user_id})
+
+
 def test_key_without_a_user_gets_a_404_problem_document(caller):
     authenticate_as(UserAPIKeyAuth(team_id="team-1", user_role=LitellmUserRoles.INTERNAL_USER))
 

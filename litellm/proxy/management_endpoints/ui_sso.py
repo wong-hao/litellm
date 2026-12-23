@@ -2381,11 +2381,19 @@ def _get_sso_user_alias(result: _SsoUserNames | Mapping[str, object] | None) -> 
     return " ".join(part for part in (first_name, last_name) if part) or None
 
 
+def _get_sso_subject_id(result: CustomOpenID | _SsoUserNames | Mapping[str, object] | None) -> str | None:
+    if result is None:
+        return None
+    raw_id: Final = result.get("id") if isinstance(result, Mapping) else result.id
+    return raw_id.strip() or None if isinstance(raw_id, str) else None
+
+
 def _build_sso_user_update_data(
     result: CustomOpenID | _SsoUserNames | Mapping[str, object] | None,
     user_email: str | None,
     user_id: str | None,
     existing_user_alias: str | None = None,
+    existing_sso_user_id: str | None = None,
 ) -> dict[str, object]:
     """
     Build the update data dictionary for SSO user upsert.
@@ -2395,15 +2403,19 @@ def _build_sso_user_update_data(
         user_email: The user's email from SSO
         user_id: The user's ID for logging purposes
         existing_user_alias: The user's current alias in the DB; only an empty alias is filled from SSO
+        existing_sso_user_id: The user's current SSO id in the DB; only a missing SSO id is filled from SSO
 
     Returns:
-        dict: Update data containing user_email when the IdP sent one, user_alias when newly available, and user_role if valid
+        dict: Update data containing user_email when the IdP sent one, user_alias when newly available,
+        sso_user_id when the user has none, and user_role if valid
     """
     sso_user_alias: Final = None if existing_user_alias else _get_sso_user_alias(result)
+    sso_user_id: Final = None if existing_sso_user_id else _get_sso_subject_id(result)
     normalized_email: Final = normalize_email(user_email)
     update_data: Final[dict[str, object]] = {
         **({"user_email": normalized_email} if normalized_email else {}),
         **({"user_alias": sso_user_alias} if sso_user_alias is not None else {}),
+        **({"sso_user_id": sso_user_id} if sso_user_id is not None else {}),
     }
 
     # Get SSO role from result and include if valid
@@ -2436,6 +2448,7 @@ async def _sync_admitted_cli_sso_user(
         user_email=stored_email if email_taken else user_email,
         user_id=user_id,
         existing_user_alias=user_info.user_alias,
+        existing_sso_user_id=user_info.sso_user_id,
     )
     repository: Final = UserRepository(prisma_client, use_writer=True)
     stored_sso_id: Final = user_info.sso_user_id
@@ -4282,6 +4295,7 @@ class SSOAuthenticationHandler:
                     user_email=user_email,
                     user_id=user_id,
                     existing_user_alias=user_info.user_alias if isinstance(user_info, LiteLLM_UserTable) else None,
+                    existing_sso_user_id=user_info.sso_user_id if isinstance(user_info, LiteLLM_UserTable) else None,
                 )
 
                 if update_data:
