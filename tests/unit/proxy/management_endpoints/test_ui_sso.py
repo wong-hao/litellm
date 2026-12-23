@@ -1486,7 +1486,10 @@ async def test_upsert_sso_user_keeps_existing_sso_user_id():
         prisma_client=mock_prisma,
     )
 
-    mock_prisma.db.litellm_usertable.update_many.assert_not_called()
+    mock_prisma.db.litellm_usertable.update_many.assert_called_once_with(
+        where={"user_id": "S-1-5-21-adfs-user"},
+        data={"user_email": "jane.doe@example.com"},
+    )
 
 
 @pytest.mark.asyncio
