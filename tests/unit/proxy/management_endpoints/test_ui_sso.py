@@ -1211,6 +1211,33 @@ def test_build_sso_user_update_data_keeps_existing_user_alias():
 
 
 @pytest.mark.parametrize(
+    "result, existing_sso_user_id, expected_sso_user_id",
+    [
+        (CustomOpenID(id="E1001", team_ids=[]), None, "E1001"),
+        (CustomOpenID(id=" E1001 ", team_ids=[]), None, "E1001"),
+        (CustomOpenID(id="E1001", team_ids=[]), "", "E1001"),
+        (CustomOpenID(id="E1001", team_ids=[]), "E1000", None),
+        (CustomOpenID(id="   ", team_ids=[]), None, None),
+        ({"id": "E1001"}, None, "E1001"),
+        ({}, None, None),
+    ],
+)
+def test_build_sso_user_update_data_links_only_a_missing_sso_user_id(
+    result: CustomOpenID | Mapping[str, object], existing_sso_user_id: str | None, expected_sso_user_id: str | None
+):
+    from litellm.proxy.management_endpoints.ui_sso import _build_sso_user_update_data
+
+    update_data = _build_sso_user_update_data(
+        result=result,
+        user_email=None,
+        user_id="E1001",
+        existing_sso_user_id=existing_sso_user_id,
+    )
+
+    assert update_data == ({} if expected_sso_user_id is None else {"sso_user_id": expected_sso_user_id})
+
+
+@pytest.mark.parametrize(
     "result, expected_alias",
     [
         (
