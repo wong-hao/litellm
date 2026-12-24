@@ -261,9 +261,9 @@ class CASAuthHandler:
     @staticmethod
     def build_logout_url(request: Request) -> str | None:
         server: Final = _cas_server_url()
-        if not server:
+        service: Final = _cas_service_url(request)
+        if not server or not service:
             return None
-        service: Final = get_custom_url(request_base_url=str(request.base_url))
         values: Final = urlencode({"service": service})
         return f"{server}/logout?{values}"
 

@@ -357,7 +357,7 @@ async def test_cas_session_logout_returns_cas_logout_url(monkeypatch: pytest.Mon
     assert response.sso_logout_url is not None
     logout = urlparse(response.sso_logout_url)
     assert f"{logout.scheme}://{logout.netloc}{logout.path}" == "https://cas.paas.cdut.edu.cn/cas/logout"
-    assert parse_qs(logout.query)["service"] == ["https://aigateway.cdut.edu.cn"]
+    assert parse_qs(logout.query)["service"] == ["https://aigateway.cdut.edu.cn/sso/cas/callback"]
 
 
 @pytest.mark.asyncio

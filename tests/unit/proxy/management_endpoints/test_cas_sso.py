@@ -67,6 +67,38 @@ def _clean_cas_env(monkeypatch: pytest.MonkeyPatch) -> None:  # pyright: ignore[
         monkeypatch.delenv(name, raising=False)
 
 
+def test_logout_uses_the_registered_login_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CAS_SERVER_URL", CAS_HOST)
+    logout: Final = CASAuthHandler.build_logout_url(_request())
+    assert logout is not None
+    parsed: Final = urlparse(logout)
+    assert f"{parsed.scheme}://{parsed.netloc}{parsed.path}" == f"{CAS_HOST}/logout"
+    assert parse_qs(parsed.query)["service"] == [CALLBACK_SERVICE]
+
+
+def test_logout_uses_the_fixed_service_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CAS_SERVER_URL", CAS_HOST)
+    monkeypatch.setenv("CAS_SERVICE_URL", f"{PROXY_ORIGIN}/fixed/cas")
+    logout: Final = CASAuthHandler.build_logout_url(_request())
+    assert logout is not None
+    assert parse_qs(urlparse(logout).query)["service"] == [f"{PROXY_ORIGIN}/fixed/cas"]
+
+
+async def test_cas_callback_without_ticket_redirects_to_sign_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    from litellm.proxy import proxy_server
+    from litellm.proxy.management_endpoints.ui_sso import cas_callback
+
+    monkeypatch.setenv("CAS_SERVER_URL", CAS_HOST)
+    monkeypatch.setattr(proxy_server, "prisma_client", SimpleNamespace())
+    monkeypatch.setattr(proxy_server, "master_key", "sk-test-master")
+    monkeypatch.setattr(proxy_server, "general_settings", {})
+
+    response: Final = await cas_callback(_request("/sso/cas/callback"), ticket=None)
+    assert isinstance(response, RedirectResponse)
+    assert response.status_code == 303
+    assert response.headers["location"] == f"{PROXY_ORIGIN}/sso/key/generate"
+
+
 def test_unconfigured_server_disables_cas_login() -> None:
     assert CASAuthHandler.is_cas_configured() is False
     with pytest.raises(HTTPException) as exc:

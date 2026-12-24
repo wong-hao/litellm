@@ -22,7 +22,7 @@
 - 访问站点根路径 `/` 时，由 `ROOT_REDIRECT_URL=/sso/key/generate` 直接跳转到 CAS 登录。
 - `/ui/login` 保留为本地账号密码登录页。
 - 浏览器打开的未知路径返回 404 时，由 `CASNotFoundRedirectMiddleware` 统一 303 跳转到 `/sso/key/generate`，再进入 CAS；API 客户端（`Accept` 非 `text/html`）的 404 保持原样。
-- CAS 登录建立的会话在退出时，`/session/logout` 返回 `sso_logout_url`（`{CAS_SERVER_URL}/logout?service={站点地址}`），浏览器跳转 CAS 结束单点会话后回到站点根路径并再次进入 CAS 登录；本地密码登录的会话不触发 CAS 登出。
+- CAS 登录建立的会话在退出时，`/session/logout` 返回 `sso_logout_url`（`{CAS_SERVER_URL}/logout?service={CAS_SERVICE_URL}`），使用与登录相同的已登记 service，CAS 结束单点会话后把浏览器送回 `/sso/cas/callback`；该路由没有 ticket 时 303 跳到 `/sso/key/generate` 重新进入 CAS 登录。本地密码登录的会话不触发 CAS 登出。学校 CAS 只对已登记的 service 自动回跳，未登记的地址会停在 CAS 的"注销成功"页面。
 
 ## 环境变量
 
@@ -45,4 +45,4 @@
 docker compose up --build -d
 ```
 
-CAS 侧需要放行 callback `https://aigateway.cdut.edu.cn/sso/cas/callback`。
+CAS 侧需要放行 callback `https://aigateway.cdut.edu.cn/sso/cas/callback`（登录与单点登出共用该 service，无需单独登记登出地址）。

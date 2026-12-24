@@ -2910,7 +2910,11 @@ async def cas_callback(request: Request, ticket: str | None = None):
             code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
     if ticket is None or not ticket.strip():
-        raise HTTPException(status_code=400, detail="Missing ticket in CAS callback request.")
+        # CAS sends the browser back here after single logout, without a ticket.
+        return RedirectResponse(
+            url=get_custom_url(request_base_url=str(request.base_url), route="sso/key/generate"),
+            status_code=303,
+        )
 
     user: Final = await CASAuthHandler.handle_callback(request=request, ticket=ticket)
     ui_access_mode: Final = general_settings.get("ui_access_mode", None)
