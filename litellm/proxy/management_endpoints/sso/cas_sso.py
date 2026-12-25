@@ -34,6 +34,8 @@ _CAS_MAX_RESPONSE_BYTES: Final = 1 << 20
 _CAS_NAME_ATTRIBUTE_CANDIDATES: Final = ("name", "nick", "cn", "displayName")
 _CAS_EMAIL_ATTRIBUTE_CANDIDATES: Final = ("email", "mail")
 _CAS_DEFAULT_GROUP_ATTRIBUTE: Final = "deptName"
+_CAS_DEFAULT_GROUP_ID_ATTRIBUTE: Final = "deptCode"
+_CAS_TEAM_ID_PREFIX: Final = "team-"
 _CAS_GROUP_DISABLED_VALUES: Final = ("false", "0", "no", "off")
 
 CASValidationFetcher: TypeAlias = Callable[[str], Awaitable[tuple[int, bytes]]]
@@ -118,6 +120,15 @@ def _group_attribute_name() -> str:
     return configured or _CAS_DEFAULT_GROUP_ATTRIBUTE
 
 
+def _group_id_attribute_name() -> str:
+    configured: Final = (_env("CAS_GROUP_ID_ATTRIBUTE") or "").strip()
+    return configured or _CAS_DEFAULT_GROUP_ID_ATTRIBUTE
+
+
+def _team_id_for_department(department: str, department_code: str) -> str:
+    return f"{_CAS_TEAM_ID_PREFIX}{department_code or department}"
+
+
 def _attribute_text(attributes: Mapping[str, JsonValue], key: str) -> str:
     value: Final = attributes.get(key)
     if isinstance(value, str):
@@ -195,11 +206,19 @@ def _parse_validation_response(body: bytes) -> CustomOpenID:
     display_name: Final = _first_attribute_text(attributes, name_keys) or principal
     group_enabled: Final = _group_enabled()
     group_attribute: Final = _group_attribute_name()
+    group_id_attribute: Final = _group_id_attribute_name()
     department: Final = _attribute_text(attributes, group_attribute) if group_enabled else ""
     if group_enabled and not department:
         verbose_proxy_logger.warning(
             "CAS login: department attribute %s was not present in the CAS attributes", group_attribute
         )
+    department_code: Final = _attribute_text(attributes, group_id_attribute) if department else ""
+    if department and not department_code:
+        verbose_proxy_logger.warning(
+            "CAS login: department id attribute %s was not present; deriving the team id from the department name",
+            group_id_attribute,
+        )
+    team_id: Final = _team_id_for_department(department, department_code) if department else ""
     try:
         return CustomOpenID(
             id=principal,
@@ -209,8 +228,8 @@ def _parse_validation_response(body: bytes) -> CustomOpenID:
             display_name=display_name,
             picture=None,
             provider="cas",
-            team_ids=[department] if department else [],
-            team_id_to_upsert=department or None,
+            team_ids=[team_id] if team_id else [],
+            team_id_to_upsert=team_id or None,
             team_id_to_upsert_alias=department or None,
         )
     except ValidationError as e:

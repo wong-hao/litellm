@@ -58,6 +58,7 @@ def _clean_cas_env(monkeypatch: pytest.MonkeyPatch) -> None:  # pyright: ignore[
         "CAS_EMAIL_ATTRIBUTE",
         "CAS_GROUP_ENABLED",
         "CAS_GROUP_ATTRIBUTE",
+        "CAS_GROUP_ID_ATTRIBUTE",
         "PROXY_BASE_URL",
         "MICROSOFT_CLIENT_ID",
         "GOOGLE_CLIENT_ID",
@@ -152,7 +153,7 @@ async def test_success_maps_principal_and_attributes_with_department_as_team(
         200,
         _success_payload(
             "20250001",
-            {"name": "张三", "email": ["zhangsan@example.edu.cn"], "deptName": "示例学院"},
+            {"name": "张三", "email": ["zhangsan@example.edu.cn"], "deptName": "示例学院", "deptCode": "12700"},
         ),
     )
     user: Final = await CASAuthHandler.handle_callback(_request("/sso/cas/callback"), "ST-1", fetch=fetch)
@@ -160,8 +161,49 @@ async def test_success_maps_principal_and_attributes_with_department_as_team(
     assert user.display_name == "张三"
     assert user.email == "zhangsan@example.edu.cn"
     assert user.provider == "cas"
-    assert user.team_ids == ["示例学院"]
-    assert user.team_id_to_upsert == "示例学院"
+    assert user.team_ids == ["team-12700"]
+    assert user.team_id_to_upsert == "team-12700"
+    assert user.team_id_to_upsert_alias == "示例学院"
+
+
+async def test_team_id_follows_the_department_code_across_renames(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CAS_SERVER_URL", CAS_HOST)
+    old_name: Final = await CASAuthHandler.handle_callback(
+        _request("/sso/cas/callback"),
+        "ST-1",
+        fetch=_validation(200, _success_payload("20250001", {"deptName": "旧名称", "deptCode": "12700"})),
+    )
+    new_name: Final = await CASAuthHandler.handle_callback(
+        _request("/sso/cas/callback"),
+        "ST-2",
+        fetch=_validation(200, _success_payload("20250001", {"deptName": "新名称", "deptCode": "12700"})),
+    )
+    assert old_name.team_id_to_upsert == new_name.team_id_to_upsert == "team-12700"
+    assert (old_name.team_id_to_upsert_alias, new_name.team_id_to_upsert_alias) == ("旧名称", "新名称")
+
+
+async def test_configured_department_id_attribute_takes_precedence(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CAS_SERVER_URL", CAS_HOST)
+    monkeypatch.setenv("CAS_GROUP_ID_ATTRIBUTE", "organizationCode")
+    fetch: Final = _validation(
+        200,
+        _success_payload("20250001", {"deptName": "信息中心", "deptCode": "wrong", "organizationCode": "42"}),
+    )
+    user: Final = await CASAuthHandler.handle_callback(_request("/sso/cas/callback"), "ST-1", fetch=fetch)
+    assert user.team_id_to_upsert == "team-42"
+    assert user.team_id_to_upsert_alias == "信息中心"
+
+
+async def test_missing_department_id_falls_back_to_the_department_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CAS_SERVER_URL", CAS_HOST)
+    fetch: Final = _validation(200, _success_payload("20250001", {"deptName": "示例学院"}))
+    user: Final = await CASAuthHandler.handle_callback(_request("/sso/cas/callback"), "ST-1", fetch=fetch)
+    assert user.team_ids == ["team-示例学院"]
+    assert user.team_id_to_upsert == "team-示例学院"
     assert user.team_id_to_upsert_alias == "示例学院"
 
 
@@ -201,8 +243,9 @@ async def test_configured_department_attribute_becomes_the_team(monkeypatch: pyt
     monkeypatch.setenv("CAS_GROUP_ATTRIBUTE", "department")
     fetch: Final = _validation(200, _success_payload("20250001", {"deptName": "wrong", "department": "信息中心"}))
     user: Final = await CASAuthHandler.handle_callback(_request("/sso/cas/callback"), "ST-1", fetch=fetch)
-    assert user.team_ids == ["信息中心"]
-    assert user.team_id_to_upsert == "信息中心"
+    assert user.team_ids == ["team-信息中心"]
+    assert user.team_id_to_upsert == "team-信息中心"
+    assert user.team_id_to_upsert_alias == "信息中心"
 
 
 async def test_missing_department_attribute_leaves_the_user_without_a_team(

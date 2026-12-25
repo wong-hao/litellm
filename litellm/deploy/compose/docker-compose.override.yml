@@ -16,3 +16,4 @@ services:
       CAS_EMAIL_ATTRIBUTE: "email"
       CAS_GROUP_ENABLED: "true"
       CAS_GROUP_ATTRIBUTE: "deptName"
+      CAS_GROUP_ID_ATTRIBUTE: "deptCode"

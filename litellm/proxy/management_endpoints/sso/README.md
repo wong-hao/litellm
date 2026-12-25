@@ -13,7 +13,7 @@
 ## 账号与团队映射
 
 - 用户 ID 为 CAS principal，显示姓名和邮箱按配置的属性名解析，属性值支持字符串和数组。
-- 部门属性在分组开启时写入 `team_ids` 和 `team_id_to_upsert`，首次登录时按部门名称自动创建 LiteLLM Team（`team_id` 与 `team_alias` 都是部门名）并加入用户。
+- 部门属性在分组开启时映射为 LiteLLM Team：`team_id` 取自部门编码属性并加 `team-` 前缀（如 `team-12700`），`team_alias` 用部门名称，首次登录自动创建团队并加入用户；部门改名后仍匹配同一个团队并更新显示名，部门编码缺失时退回用部门名称拼 `team_id` 并记录 warning。
 - 已有用户可在后台编辑页填写 `SSO User ID`（工号，对应 `sso_user_id`）。CAS 登录依次按 `user_id`、`sso_user_id`、邮箱匹配账号，用户 ID 与工号不一致时靠该字段复用已有账号及其密钥，留空表示解除这一绑定；该字段仅代理管理员可改。
 - 团队关系只加不退，用户换部门后仍会留在旧团队，需要管理员手动处理。
 
@@ -35,7 +35,8 @@
 | `CAS_NAME_ATTRIBUTE` | 显示姓名属性名 | `name` |
 | `CAS_EMAIL_ATTRIBUTE` | 邮箱属性名 | `email` |
 | `CAS_GROUP_ENABLED` | 是否把部门映射为团队，`false` 关闭 | `true` |
-| `CAS_GROUP_ATTRIBUTE` | 部门属性名 | `deptName` |
+| `CAS_GROUP_ATTRIBUTE` | 部门名称属性名，写入团队显示名 | `deptName` |
+| `CAS_GROUP_ID_ATTRIBUTE` | 部门编码属性名，拼成 `team-<编码>` 作为 `team_id` | `deptCode` |
 
 ## 部署
 
