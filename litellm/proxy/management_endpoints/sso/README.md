@@ -28,10 +28,10 @@
 
 | 变量 | 说明 | 当前固定值 |
 | --- | --- | --- |
-| `PROXY_BASE_URL` | 代理对外地址 | `https://aigateway.cdut.edu.cn` |
+| `PROXY_BASE_URL` | 代理对外地址 | `https://aimcp.cdut.edu.cn` |
 | `ROOT_REDIRECT_URL` | 根路径跳转目标 | `/sso/key/generate` |
 | `CAS_SERVER_URL` | CAS 服务根地址，必填 | `https://cas.paas.cdut.edu.cn/cas` |
-| `CAS_SERVICE_URL` | 固定 service 地址 | `https://aigateway.cdut.edu.cn/sso/cas/callback` |
+| `CAS_SERVICE_URL` | 固定 service 地址 | `https://aimcp.cdut.edu.cn/sso/cas/callback` |
 | `CAS_NAME_ATTRIBUTE` | 显示姓名属性名 | `name` |
 | `CAS_EMAIL_ATTRIBUTE` | 邮箱属性名 | `email` |
 | `CAS_GROUP_ENABLED` | 是否把部门映射为团队，`false` 关闭 | `true` |
@@ -46,4 +46,4 @@
 docker compose up --build -d
 ```
 
-CAS 侧需要放行 callback `https://aigateway.cdut.edu.cn/sso/cas/callback`（登录与单点登出共用该 service，无需单独登记登出地址）。
+CAS 侧需要放行 callback `https://aimcp.cdut.edu.cn/sso/cas/callback`（登录与单点登出共用该 service，无需单独登记登出地址）。

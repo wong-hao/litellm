@@ -8,10 +8,10 @@ services:
       target: runtime
     image: ghcr.io/berriai/litellm:cdut
     environment:
-      PROXY_BASE_URL: "https://aigateway.cdut.edu.cn"
+      PROXY_BASE_URL: "https://aimcp.cdut.edu.cn"
       ROOT_REDIRECT_URL: "/sso/key/generate"
       CAS_SERVER_URL: "https://cas.paas.cdut.edu.cn/cas"
-      CAS_SERVICE_URL: "https://aigateway.cdut.edu.cn/sso/cas/callback"
+      CAS_SERVICE_URL: "https://aimcp.cdut.edu.cn/sso/cas/callback"
       CAS_NAME_ATTRIBUTE: "name"
       CAS_EMAIL_ATTRIBUTE: "email"
       CAS_GROUP_ENABLED: "true"

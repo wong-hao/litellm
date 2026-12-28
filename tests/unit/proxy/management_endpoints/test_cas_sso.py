@@ -351,7 +351,7 @@ def _browser_scope(path: str, accept: str = "text/html") -> Scope:
         "query_string": b"",
         "headers": [(b"accept", accept.encode())],
         "scheme": "https",
-        "server": ("aigateway.cdut.edu.cn", 443),
+        "server": ("aimcp.cdut.edu.cn", 443),
         "root_path": "",
         "asgi": {"version": "3.0"},
     }
