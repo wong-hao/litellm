@@ -85,8 +85,7 @@ interface TeamOption {
 
 const shouldRefetchUser = (user: UserInfoV2Response, changes: Record<string, unknown>) =>
   user.rollover_max_budget != null ||
-  changes.rollover_max_budget !== undefined ||
-  changes.max_parallel_requests !== undefined;
+  changes.rollover_max_budget !== undefined || changes.max_parallel_requests !== undefined;
 
 const mergeUpdatedUserData = (
   userData: UserInfoV2Response,
@@ -95,6 +94,7 @@ const mergeUpdatedUserData = (
 ): UserInfoV2Response => ({
   ...userData,
   user_email: formValues.user_email ?? userData.user_email,
+  sso_user_id: formValues.sso_user_id !== undefined ? formValues.sso_user_id : userData.sso_user_id,
   user_alias: formValues.user_alias ?? userData.user_alias,
   user_role: formValues.user_role ?? userData.user_role,
   models: formValues.models ?? userData.models,
@@ -421,27 +421,9 @@ export default function UserInfoView({
   const unlimited = t("users.userInfo.unlimited");
   const teamPickerPlaceholder = t("users.userInfo.addTeamDialog.teamPlaceholder");
 
-  // Build a legacy-compatible shape for UserEditView
   const userDataForEdit = {
     user_id: userData.user_id,
-    user_info: {
-      user_email: userData.user_email,
-      user_alias: userData.user_alias,
-      user_role: userData.user_role,
-      models: userData.models,
-      max_budget: userData.max_budget,
-      rollover_max_budget: userData.rollover_max_budget,
-      tpm_limit: userData.tpm_limit,
-      rpm_limit: userData.rpm_limit,
-      max_parallel_requests: userData.max_parallel_requests,
-      budget_duration: userData.budget_duration,
-      budget_limits: userData.budget_limits,
-      metadata: userData.metadata,
-      // Without these the per-model budget editor mounts empty and a save
-      // replaces the user's existing budgets with whatever was typed.
-      model_max_budget: userData.model_max_budget,
-      model_max_budget_usage: userData.model_max_budget_usage,
-    },
+    user_info: { ...userData },
   };
 
   const roleId = userData.user_role;

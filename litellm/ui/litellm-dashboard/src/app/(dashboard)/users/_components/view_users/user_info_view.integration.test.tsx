@@ -424,6 +424,29 @@ describe("UserInfoView add-to-team form", () => {
     },
   );
 
+  it("shows the stored SSO user id and keeps an edit across reopening the form", async () => {
+    mockUserGetInfoV2.mockResolvedValue({ ...MOCK_USER_DATA, sso_user_id: "10202511457" });
+    mockUserUpdateUserCall.mockResolvedValue({});
+    const user = setup();
+
+    render(<UserInfoView {...defaultProps} initialTab={1} startInEditMode />);
+
+    const input = await screen.findByRole("textbox", { name: /sso user id/i });
+    expect(input).toHaveValue("10202511457");
+    fireEvent.change(input, { target: { value: "10202511458" } });
+    await user.click(screen.getByRole("button", { name: /save changes/i }));
+    await waitFor(() =>
+      expect(mockUserUpdateUserCall).toHaveBeenCalledWith(
+        "test-token",
+        expect.objectContaining({ sso_user_id: "10202511458" }),
+        null,
+      ),
+    );
+
+    await user.click(await screen.findByRole("button", { name: /edit settings/i }));
+    expect(await screen.findByRole("textbox", { name: /sso user id/i })).toHaveValue("10202511458");
+  });
+
   it("offers only the teams the user is not already a member of", async () => {
     const user = setup();
     await openAddTeam(user);
