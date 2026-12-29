@@ -140,6 +140,7 @@ COPY pyproject.toml uv.lock ./
 COPY litellm/enterprise/pyproject.toml litellm/enterprise/
 COPY litellm/proxy-extras/pyproject.toml litellm/proxy-extras/
 COPY litellm/packaging/litellm-proxy/pyproject.toml litellm/packaging/litellm-proxy/
+COPY litellm/packaging/litellm-runtime/pyproject.toml litellm/packaging/litellm-runtime/
 RUN sed -i 's|https://github.com/BerriAI/liteadmin-mcp/archive|https://gh-proxy.com/https://github.com/BerriAI/liteadmin-mcp/archive|g' pyproject.toml uv.lock
 
 FROM builder-deps AS builder-deps-standard
