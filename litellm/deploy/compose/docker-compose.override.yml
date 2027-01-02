@@ -1,5 +1,5 @@
 # Site overlay, auto-loaded next to the upstream docker-compose.yml.
-# Deploy with: docker compose --env-file ../../../.env up -d --build
+# Deploy with: docker compose up --build -d (this dir's .env supplies LITELLM_MASTER_KEY for interpolation)
 # Compose appends port lists across files, so !override replaces the upstream mapping.
 name: litellm
 
