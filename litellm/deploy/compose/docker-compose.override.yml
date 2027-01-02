@@ -1,3 +1,6 @@
+# Site overlay, auto-loaded next to the upstream docker-compose.yml.
+# Deploy with: docker compose --env-file ../../../.env up -d --build
+# Compose appends port lists across files, so !override replaces the upstream mapping.
 name: litellm
 
 services:
@@ -7,9 +10,19 @@ services:
       dockerfile: litellm/deploy/docker/Dockerfile
       target: runtime
     image: ghcr.io/berriai/litellm:cdut
+    volumes:
+      - ../../../config.yaml:/app/config.yaml:ro
+    command:
+      - "--config=/app/config.yaml"
+    ports: !override
+      - "127.0.0.1:4000:4000"
     environment:
       PROXY_BASE_URL: "https://aimcp.cdut.edu.cn"
       ROOT_REDIRECT_URL: "/sso/key/generate"
+      DOCS_URL: "/docs"
+      NO_DOCS: "True"
+      NO_REDOC: "True"
+      NO_OPENAPI: "True"
       CAS_SERVER_URL: "https://cas.paas.cdut.edu.cn/cas"
       CAS_SERVICE_URL: "https://aimcp.cdut.edu.cn/sso/cas/callback"
       CAS_NAME_ATTRIBUTE: "name"
@@ -17,3 +30,51 @@ services:
       CAS_GROUP_ENABLED: "true"
       CAS_GROUP_ATTRIBUTE: "deptName"
       CAS_GROUP_ID_ATTRIBUTE: "deptCode"
+    depends_on:
+      litellm-redis:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - shared_net
+      - default
+
+  db:
+    container_name: litellm_db
+    ports:
+      - "5432:5432"
+    networks:
+      - shared_net
+      - default
+
+  prometheus:
+    profiles: !reset []
+    networks:
+      - shared_net
+      - default
+
+  litellm-redis:
+    image: redis:latest
+    container_name: litellm_redis
+    restart: always
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - shared_net
+      - default
+
+volumes:
+  redis_data:
+    name: litellm_redis_data
+
+networks:
+  shared_net:
+    external: true
